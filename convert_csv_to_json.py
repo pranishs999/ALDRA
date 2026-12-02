@@ -50,6 +50,7 @@ def convert_one_file(csv_path: Path, overwrite: bool = False) -> tuple[Path, int
                 raise ValueError(f"{csv_path} is empty or has no CSV header.")
 
             actual_headers = [header.strip() for header in reader.fieldnames]
+            reader.fieldnames = actual_headers
             if actual_headers != DATASET_COLUMNS:
                 raise ValueError(
                     f"Invalid CSV header in {csv_path}.\n"
