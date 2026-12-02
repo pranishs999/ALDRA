@@ -1,63 +1,57 @@
-# ALDRA Preprocessing Module
-# Placeholder for text preprocessing functions
-
+# ============================================================
+# ALDRA text preprocessing
+# ============================================================
 
 import re
 import unicodedata
+
 import pandas as pd
 
 from config import (
     UNICODE_NORMALIZATION,
     LOWERCASE_TEXT,
     NORMALIZE_WHITESPACE,
-    PRESERVE_MATH_AND_PROGRAMMING_SYMBOLS
+    PRESERVE_MATH_AND_PROGRAMMING_SYMBOLS,
 )
 
 
-# ------------------------------------------------------------
-# 1. PREPROCESS INDIVIDUAL TEXT
-# ------------------------------------------------------------
+def preprocess_text(text: str) -> str:
+    """Normalize one query while preserving useful math/code symbols."""
 
-def preprocess_text(TEXT: str)-> str:
-    
-    if not isinstance(TEXT, str):
-        raise TypeError("Input must be a string.")
+    if not isinstance(text, str):
+        raise TypeError("Input query must be a string.")
 
-    # Unicode normalization 
     if UNICODE_NORMALIZATION:
-        TEXT= unicodedata.normalize(
-            UNICODE_NORMALIZATION,
-            TEXT
-        )
-    
-    # Convert text to lowercase 
+        text = unicodedata.normalize(UNICODE_NORMALIZATION, text)
+
     if LOWERCASE_TEXT:
-        TEXT=TEXT.lower()
-    
-    # Preserve or remove punctuation and special symbols
+        text = text.lower()
+
     if not PRESERVE_MATH_AND_PROGRAMMING_SYMBOLS:
-        TEXT=re.sub(r"[^\w\s]","",TEXT)
+        text = re.sub(r"[^\w\s]", "", text)
 
-    # Normalize whitespace
     if NORMALIZE_WHITESPACE:
-        TEXT=re.sub(r"\s+", "", TEXT).strip()
-    
-    return TEXT
+        # Replace whitespace runs with ONE space; do not join words.
+        text = re.sub(r"\s+", " ", text).strip()
+
+    return text
 
 
-    # ------------------------------------------------------------
-# 2. PREPROCESS COMPLETE DATASET
-# ------------------------------------------------------------
+def preprocess_dataset(dataset: pd.DataFrame) -> pd.DataFrame:
+    """Return a copy of a dataset with its query column normalized."""
 
-def preprocess_dataset(DATASET: pd.DataFrame) -> pd.DataFrame:
+    if not isinstance(dataset, pd.DataFrame):
+        raise TypeError("dataset must be a pandas DataFrame.")
 
-    if "query" not in DATASET.columns:
+    if "query" not in dataset.columns:
         raise KeyError("Dataset must contain a 'query' column.")
 
-    PROCESSED_DATASET=DATASET.copy()
-
-    PROCESSED_DATASET["query"]=(
-        PROCESSED_DATASET["query"].map(preprocess_text)
+    processed_dataset = dataset.copy()
+    processed_dataset["query"] = (
+        processed_dataset["query"].map(preprocess_text)
     )
 
-    return PROCESSED_DATASET
+    if (processed_dataset["query"].str.len() == 0).any():
+        raise ValueError("Preprocessing produced an empty query.")
+
+    return processed_dataset
