@@ -1,120 +1,131 @@
-# ALDRA Dataset Module
-# Placeholder for dataset loading and processing
+# ============================================================
+# ALDRA dataset loading and validation
+# Raw source files are JSONL batches in data/raw/.
+# ============================================================
 
-import pandas as pd 
+import json
+from pathlib import Path
+
+import pandas as pd
 
 from config import (
     DATASET_COLUMNS,
     DOMAINS,
-    RAW_DATA_DIR
+    RAW_DATA_DIR,
+    RAW_DATA_GLOB,
+    VALID_DIFFICULTIES,
 )
 
 
-# ------------------------------------------------
-# 1. Load Dataset
-# ------------------------------------------------
+def load_dataset() -> pd.DataFrame:
+    """Load and combine all raw JSONL batch files."""
 
-def load_dataset():
+    batch_files = sorted(RAW_DATA_DIR.glob(RAW_DATA_GLOB))
 
-    if not RAW_DATA_DIR.is_file():
+    if not batch_files:
         raise FileNotFoundError(
-            f"Dataset not found: {RAW_DATA_DIR}"
+            f"No files matching {RAW_DATA_GLOB!r} were found in "
+            f"{RAW_DATA_DIR}. Add the Qwen JSONL batches first."
         )
-    
-    try:
-        DATASET=pd.read_csv(RAW_DATA_DIR)
-    
-    except pd.errors.EmptyDataError:
-        raise ValueError("Dataset file is empty.")
 
-    return DATASET
+    records = []
+
+    for file_path in batch_files:
+        with file_path.open("r", encoding="utf-8") as file:
+            for line_number, line in enumerate(file, start=1):
+                if not line.strip():
+                    continue
+
+                try:
+                    record = json.loads(line)
+                except json.JSONDecodeError as error:
+                    raise ValueError(
+                        f"Invalid JSON in {file_path}, line {line_number}: "
+                        f"{error.msg}"
+                    ) from error
+
+                if not isinstance(record, dict):
+                    raise ValueError(
+                        f"Expected one JSON object in {file_path}, "
+                        f"line {line_number}."
+                    )
+
+                records.append(record)
+
+    if not records:
+        raise ValueError("The JSONL batch files contain no records.")
+
+    return pd.DataFrame(records)
 
 
-# ------------------------------------------------------------
-# 2. VALIDATE DATASET
-# ------------------------------------------------------------
+def validate_dataset(dataset: pd.DataFrame) -> pd.DataFrame:
+    """Validate required fields, labels, IDs, and duplicate queries."""
 
-def validate_dataset(DATASET):
-    
-    # Check whether dataset records 
-    if DATASET.empty:
-        raise ValueError("Dataset contains no records")
+    if not isinstance(dataset, pd.DataFrame):
+        raise TypeError("dataset must be a pandas DataFrame.")
 
-    # Check required columns
-    MISSING_COLUMNS=[
-        COLUMN 
-        for COLUMN in DATASET_COLUMNS
-        if COLUMN not in DATASET.columns
+    if dataset.empty:
+        raise ValueError("Dataset contains no records.")
+
+    missing_columns = [
+        column for column in DATASET_COLUMNS
+        if column not in dataset.columns
     ]
-
-    if MISSING_COLUMNS:
+    if missing_columns:
         raise ValueError(
-            f"Missing required columns: {MISSING_COLUMNS}"
+            f"Missing required dataset columns: {missing_columns}"
         )
-    
-    # Keep only required columns
-    DATASET= DATASET[DATASET_COLUMNS].copy()
 
-    # Check missing values 
-    if DATASET.isnull().any().any():
-        MISSING_VALUES=DATASET.isnull().sum()
-        MISSING_VALUES=MISSING_VALUES[MISSING_VALUES>0]
+    dataset = dataset[DATASET_COLUMNS].copy()
 
+    if dataset.isnull().any().any():
+        missing_values = dataset.isnull().sum()
+        missing_values = missing_values[missing_values > 0]
         raise ValueError(
-            f"Missing value detected:\n{MISSING_VALUES}"
-        )
-    
-    # Convert values to strings and remove surrounding whitespace
-    for COLUMN in DATASET_COLUMNS:
-        DATASET[COLUMN]=(
-            DATASET[COLUMN]
-            .astype("string")
-            .str.strip()
+            f"Dataset contains missing values:\n{missing_values}"
         )
 
-    # Check empty values
-    EMPTY_VALUES=(DATASET=="").sum()
-    EMPTY_VALUES=EMPTY_VALUES[EMPTY_VALUES>0]
+    for column in DATASET_COLUMNS:
+        dataset[column] = (
+            dataset[column].astype("string").str.strip()
+        )
 
-    if not EMPTY_VALUES.empty:
+    empty_values = (dataset == "").sum()
+    empty_values = empty_values[empty_values > 0]
+    if not empty_values.empty:
         raise ValueError(
-            f"Empty values detected:\n {EMPTY_VALUES}"
+            f"Dataset contains empty values:\n{empty_values}"
         )
 
-    # Check duplicate sample IDs
-    DUPLICATE_IDS=DATASET[
-        DATASET["sample_id"].duplicated(keep=False)
-    ]
-
-    if not DUPLICATE_IDS.empty:
+    duplicate_ids = dataset.loc[
+        dataset["sample_id"].duplicated(keep=False), "sample_id"
+    ].tolist()
+    if duplicate_ids:
         raise ValueError(
-            f"Duplicate sample IDs detected:\n {DUPLICATE_IDS['sample_id'].tolist()}"
+            f"Duplicate sample IDs detected: {duplicate_ids[:20]}"
         )
-    
 
-    # Check duplicate queries 
-    DUPLICATE_QUERIES=DATASET[
-        DATASET["query"].duplicated(keep=False)
-    ]
-
-    if not DUPLICATE_QUERIES.empty:
+    normalized_queries = dataset["query"].str.casefold()
+    duplicate_query_mask = normalized_queries.duplicated(keep=False)
+    if duplicate_query_mask.any():
+        duplicate_queries = dataset.loc[
+            duplicate_query_mask, "query"
+        ].tolist()
         raise ValueError(
-            f"Duplicate queries detected:\n {DUPLICATE_QUERIES['query'].tolist()}"
+            "Duplicate queries detected (case-insensitive). "
+            f"Examples: {duplicate_queries[:10]}"
         )
-    
 
-    # Check valid domain labels 
-    INVALID_DOMAINS=(
-        set(DATASET["domains"].unique()) - set(DOMAINS)
+    invalid_domains = set(dataset["domain"].unique()) - set(DOMAINS)
+    if invalid_domains:
+        raise ValueError(f"Invalid domain labels: {invalid_domains}")
+
+    invalid_difficulties = (
+        set(dataset["difficulty"].unique()) - VALID_DIFFICULTIES
     )
-
-    if INVALID_DOMAINS:
+    if invalid_difficulties:
         raise ValueError(
-            f"Invalid domain labels: {INVALID_DOMAINS}"
+            f"Invalid difficulty values: {invalid_difficulties}"
         )
 
-
-    # Reset row indexes
-    DATASET=DATASET.reset_index(drop=True)
-
-    return DATASET
+    return dataset.reset_index(drop=True)
