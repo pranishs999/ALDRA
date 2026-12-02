@@ -1,6 +1,8 @@
-# ALDRA Feature Engineering Module
-# Placeholder for TF-IDF and feature extraction
+# ============================================================
+# ALDRA TF-IDF feature engineering
+# ============================================================
 
+from collections.abc import Iterable
 
 from sklearn.feature_extraction.text import TfidfVectorizer
 
@@ -10,75 +12,72 @@ from config import (
     TFIDF_STRIP_ACCENTS,
     TFIDF_SUBLINEAR_TF,
     TFIDF_LOWERCASE,
-    TFIDF_TOKEN_PATTERN
-) 
+    TFIDF_TOKEN_PATTERN,
+)
 
 
-# ------------------------------------------------------------
-# 1. VALIDATE TEXT INPUT
-# ------------------------------------------------------------
+def validate_texts(texts: Iterable[str]) -> list[str]:
+    """Validate a collection of non-empty strings and return a list."""
 
-def validate_texts(TEXTS):
+    if texts is None or isinstance(texts, (str, bytes)):
+        raise TypeError("texts must be a collection of strings.")
 
-    if TEXTS is None or isinstance(TEXTS, str):
+    try:
+        text_list = list(texts)
+    except TypeError as error:
         raise TypeError(
-            "TEXTS must be a collection is strings."
-        )
-    
-    if len(TEXTS) == 0:
-        raise ValueError("TEXTS collection is empty.")
-    
-    if not all(isinstance(TEXTS, str) for TEXT in TEXTS):
-        raise TypeError("All inputs must be strings.")
-    
-    if any(not TEXTS.strip() for TEXT in TEXTS):
-        raise ValueError("Empty text detected.")
+            "texts must be an iterable collection of strings."
+        ) from error
+
+    if not text_list:
+        raise ValueError("texts collection is empty.")
+
+    if not all(isinstance(text, str) for text in text_list):
+        raise TypeError("Every item in texts must be a string.")
+
+    if any(not text.strip() for text in text_list):
+        raise ValueError("Empty text detected in texts.")
+
+    return text_list
 
 
-# ------------------------------------------------------------
-# 2. CREATE TF-IDF VECTORIZER
-# ------------------------------------------------------------
+def create_vectorizer() -> TfidfVectorizer:
+    """Create the configured TF-IDF vectorizer."""
 
-def create_vectorizer():
-
-    VECTORIZER=TfidfVectorizer(
+    return TfidfVectorizer(
         max_features=TFIDF_MAX_FEATURES,
         ngram_range=TFIDF_NGRAM_RANGE,
         strip_accents=TFIDF_STRIP_ACCENTS,
         sublinear_tf=TFIDF_SUBLINEAR_TF,
         lowercase=TFIDF_LOWERCASE,
-        token_pattern=TFIDF_TOKEN_PATTERN
+        token_pattern=TFIDF_TOKEN_PATTERN,
     )
 
-    return VECTORIZER
+
+def fit_tfidf(train_texts):
+    """Fit TF-IDF on training text only and transform that text."""
+
+    train_texts = validate_texts(train_texts)
+    vectorizer = create_vectorizer()
+    train_features = vectorizer.fit_transform(train_texts)
+
+    return vectorizer, train_features
 
 
-# ------------------------------------------------------------
-# 3. FIT TF-IDF ON TRAINING DATA
-# ------------------------------------------------------------
+def transform_tfidf(vectorizer, texts):
+    """Transform validation, test, or new text without refitting."""
 
-def fit_tfidf(TRAIN_TEXTS):
-    
-    validate_texts(TRAIN_TEXTS)
-    
-    VECTORIZER=create_vectorizer()
+    if not isinstance(vectorizer, TfidfVectorizer):
+        raise TypeError("vectorizer must be a fitted TfidfVectorizer.")
 
-    TRAIN_FREATURES= VECTORIZER.fit_transform(TRAIN_TEXTS)
+    texts = validate_texts(texts)
 
-    return VECTORIZER, TRAIN_FREATURES
+    try:
+        features = vectorizer.transform(texts)
+    except Exception as error:
+        raise RuntimeError(
+            "TF-IDF transformation failed. Check that the vectorizer "
+            "has been fitted on training data."
+        ) from error
 
-
-# ------------------------------------------------------------
-# 4. TRANSFORM VALIDATION, TEST OR NEW DATA
-# ------------------------------------------------------------
-
-def transform_tfidf(VECTORIZER, TEXTS):
-
-    if not isinstance(VECTORIZER, TEXTS):
-        raise TypeError("Invalid TF-IDF vectorizer.")
-
-    validate_texts(TEXTS)
-    
-    FEATURES=VECTORIZER.transform(TEXTS)
-
-    return FEATURES
+    return features
