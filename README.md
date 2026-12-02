@@ -47,10 +47,15 @@ Use Python 3.10 or newer. Create and activate a virtual environment:
     python3 -m venv .venv
     source .venv/bin/activate
 
-Install a CPU-only PyTorch build using the official PyTorch installation selector for your operating system, then install the remaining requirements:
+Install ALDRA dependencies with the hardware-aware installer:
 
-    python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
-    python -m pip install -r requirements.txt
+    python install_dependencies.py
+
+The installer checks for a working NVIDIA driver/GPU or AMD ROCm runtime. If neither is detected, it installs CPU-only PyTorch. If a GPU runtime is detected, it asks you to provide the matching official wheel index URL rather than guessing a CUDA/ROCm build. To force CPU installation:
+
+    python install_dependencies.py --force-cpu
+
+The remaining requirements.txt contains NumPy, pandas, scikit-learn, and joblib. PyTorch is installed separately so a generic pip install cannot accidentally select the wrong compute build.
 
 ## Run
 
