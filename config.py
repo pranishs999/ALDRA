@@ -26,8 +26,10 @@ DOMAINS= [
 ]
 
 DOMAIN_TO_ID={
-    DOMAINS:INDEX
-    for INDEX, DOMAIN in enumerate(DOMAINS)
+    "Mathematics": 0,
+    "Science": 1,
+    "Computer Science": 2,
+    "General": 3
 }
 
 NUM_CLASSES=len(DOMAINS)
