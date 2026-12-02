@@ -1,14 +1,18 @@
-# ALDRA Training Module
-# Placeholder for training pipeline
+# ============================================================
+# ALDRA model training
+# Fits TF-IDF on training data only; validation guides early stopping.
+# The held-out test split is not used during training.
+# ============================================================
 
-from numpy import dtype
-import copy, random, joblib
+import copy
+import random
+
+import joblib
 import numpy as np
 import pandas as pd
 import torch
 from torch import nn
 from torch.utils.data import DataLoader, TensorDataset
-
 from sklearn.model_selection import train_test_split
 
 from config import (
@@ -18,364 +22,351 @@ from config import (
     TRAIN_RATIO,
     VALIDATION_RATIO,
     TEST_RATIO,
+    MLP_INPUT_SIZE,
+    MLP_HIDDEN_SIZE_1,
+    MLP_HIDDEN_SIZE_2,
+    MLP_OUTPUT_SIZE,
+    MLP_PARAMETER_COUNT,
     BATCH_SIZE,
     EPOCHS,
     LEARNING_RATE,
     WEIGHT_DECAY,
-    EARLY_STOPING,
-    EARLY_STOPING_PATIENCE,
+    EARLY_STOPPING,
+    EARLY_STOPPING_PATIENCE,
+    RAW_DATA_DIR,
+    PROCESSED_DATA_DIR,
+    PROCESSED_DATASET_PATH,
     TRAIN_DATA_PATH,
     VALIDATION_DATA_PATH,
+    TEST_DATA_PATH,
+    VECTORIZER_DIR,
     TFIDF_VECTORIZER_PATH,
+    MODELS_DIR,
     LOGISTIC_REGRESSION_PATH,
-    MPL_MODEL_PATH,
-    PROCESSED_DATA_DIR,
-    VECTORIZE_DIR,
-    MODELS_DIR, TEST_DATA_PATH    
+    MLP_MODEL_PATH,
+    RESULTS_DIR,
+    TRAINING_HISTORY_PATH,
+    METRICS_DIR,
+    PLOTS_DIR,
+    REPORTS_DIR,
+    METADATA_DIR,
+    EXPERIMENTS_DIR,
 )
-
 from dataset import load_dataset, validate_dataset
 from preprocessing import preprocess_dataset
 from features import fit_tfidf, transform_tfidf
 from model import (
     create_logistic_regression,
     create_mlp,
-    verify_mlp_architecture
+    verify_mlp_architecture,
+    count_trainable_parameters,
 )
 
 
-# ------------------------------------------------------------
-# 1. REPRODUCIBILITY
-# ------------------------------------------------------------
-
-def set_random_seeds():
+def set_random_seeds() -> None:
+    """Set random seeds for repeatable splits and model initialization."""
 
     random.seed(RANDOM_SEED)
-
     np.random.seed(RANDOM_SEED)
-
     torch.manual_seed(RANDOM_SEED)
 
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(RANDOM_SEED)
 
 
-# ------------------------------------------------------------
-# 2. CREATE PROJECT DIRECTORIES
-# ------------------------------------------------------------
+def create_directories() -> None:
+    """Create every directory used by the training pipeline."""
 
-def create_directories():
-
-    DIRECTORIES=[
+    directories = [
+        RAW_DATA_DIR,
         PROCESSED_DATA_DIR,
-        VECTORIZE_DIR,
-        MODELS_DIR
+        VECTORIZER_DIR,
+        MODELS_DIR,
+        RESULTS_DIR,
+        METRICS_DIR,
+        PLOTS_DIR,
+        REPORTS_DIR,
+        METADATA_DIR,
+        EXPERIMENTS_DIR,
     ]
 
-    for DIRECTORY in DIRECTORIES:
-        DIRECTORY.mkdir(parents=True, exist_ok=True)
+    for directory in directories:
+        directory.mkdir(parents=True, exist_ok=True)
 
-    
-# ------------------------------------------------------------
-# 3. SPLIT DATASET
-# ------------------------------------------------------------
 
-def split_dataset(DATASET):
+def split_dataset(dataset: pd.DataFrame):
+    """Create stratified train/validation/test splits."""
 
-    TRAIN_DATA,TEMP_DATA=train_test_split(
-        DATASET,
-        test_size=1-TRAIN_RATIO,
+    ratio_total = TRAIN_RATIO + VALIDATION_RATIO + TEST_RATIO
+    if not np.isclose(ratio_total, 1.0):
+        raise ValueError(
+            "TRAIN_RATIO + VALIDATION_RATIO + TEST_RATIO must equal 1."
+        )
+
+    train_data, temporary_data = train_test_split(
+        dataset,
+        test_size=(VALIDATION_RATIO + TEST_RATIO),
         random_state=RANDOM_SEED,
-        stratify=DATASET["domain"]
+        stratify=dataset["domain"],
     )
 
-    VALIDATION_SHARE=(
-        VALIDATION_RATIO/
-        (VALIDATION_RATIO+TEST_RATIO)
+    validation_share = (
+        VALIDATION_RATIO / (VALIDATION_RATIO + TEST_RATIO)
     )
 
-    VALIDATION_DATA, TEST_DATA=train_test_split(
-        TEMP_DATA,
-        train_size=VALIDATION_SHARE,
+    validation_data, test_data = train_test_split(
+        temporary_data,
+        train_size=validation_share,
         random_state=RANDOM_SEED,
-        stratify=TEMP_DATA["domain"]
+        stratify=temporary_data["domain"],
     )
 
     return (
-        TRAIN_DATA.reset_index(drop=True),
-        VALIDATION_DATA.reset_index(drop=True),
-        TEST_DATA.reset_index(drop=True)
+        train_data.reset_index(drop=True),
+        validation_data.reset_index(drop=True),
+        test_data.reset_index(drop=True),
     )
 
-
-# ------------------------------------------------------------
-# 4. PREPARE DATA AND TF-IDF FEATURES
-# ------------------------------------------------------------
 
 def prepare_data():
+    """Load, validate, split, preprocess, and create TF-IDF features."""
 
-    DATASET=load_dataset()
+    dataset = validate_dataset(load_dataset())
 
-    DATASET=validate_dataset(DATASET)
-
-    if set(DATASET["domain"].unique())!=set(DOMAINS):
-        raise ValueError("Dataset must comtain all four domains.")
-
-    TRAIN_DATA, VALIDATION_DATA, TEST_DATA=split_dataset(DATASET)
-
-    TRAIN_DATA=preprocess_dataset(TRAIN_DATA)
-
-    VALIDATION_DATA=preprocess_dataset(VALIDATION_DATA)
-
-    TEST_DATA=preprocess_dataset(TEST_DATA)
-    
-    TRAIN_DATA.to_csv(TRAIN_DATA_PATH, index=False)
-
-    VALIDATION_DATA.to_csv(VALIDATION_DATA_PATH, index=False)
-
-    TEST_DATA.to_csv(TEST_DATA_PATH, index=False)
-
-    TRAIN_TEXTS=TRAIN_DATA["query"].tolist()
-
-    VALIDATION_TEXT=VALIDATION_DATA["query"].tolist()
-
-    TRAIN_LABELS=TRAIN_DATA["domin"].map(DOMAIN_TO_ID).tolist()
-
-    VALIDATION_LABELS=(
-        VALIDATION_DATA["domain"].map(DOMAIN_TO_ID).tolist()
-    )
-
-    VECTORIZER, TRAIN_FEATURES=fit_tfidf(TRAIN_TEXTS)
-
-    VALIDATION_FEATURES=transform_tfidf(
-        VECTORIZER,
-        VALIDATION_TEXT
-    )
-
-    if TRAIN_FEATURES.shape[1] !=320:
+    present_domains = set(dataset["domain"].unique())
+    if present_domains != set(DOMAINS):
         raise ValueError(
-            f"Expected 320 TF-IDF features,\n got{TRAIN_FEATURES.shape[1]}"
+            f"Dataset must contain all four domains. Found: {present_domains}"
         )
-    
-    joblib.dump(VECTORIZER,TFIDF_VECTORIZER_PATH)
+
+    dataset = preprocess_dataset(dataset)
+
+    train_data, validation_data, test_data = split_dataset(dataset)
+
+    # Persist the normalized dataset and splits for reproducibility.
+    dataset.to_csv(PROCESSED_DATASET_PATH, index=False)
+    train_data.to_csv(TRAIN_DATA_PATH, index=False)
+    validation_data.to_csv(VALIDATION_DATA_PATH, index=False)
+    test_data.to_csv(TEST_DATA_PATH, index=False)
+
+    train_texts = train_data["query"].tolist()
+    validation_texts = validation_data["query"].tolist()
+
+    train_labels = train_data["domain"].map(DOMAIN_TO_ID).to_numpy(
+        dtype=np.int64
+    )
+    validation_labels = validation_data["domain"].map(
+        DOMAIN_TO_ID
+    ).to_numpy(dtype=np.int64)
+
+    vectorizer, train_features = fit_tfidf(train_texts)
+    validation_features = transform_tfidf(
+        vectorizer, validation_texts
+    )
+
+    actual_feature_count = train_features.shape[1]
+    if actual_feature_count != MLP_INPUT_SIZE:
+        raise ValueError(
+            f"The MLP requires {MLP_INPUT_SIZE} TF-IDF features, "
+            f"but the training vocabulary produced {actual_feature_count}. "
+            "Add more varied training queries or revise the agreed input size."
+        )
+
+    joblib.dump(vectorizer, TFIDF_VECTORIZER_PATH)
 
     return (
-        TRAIN_FEATURES,
-        VALIDATION_FEATURES,
-        TRAIN_LABELS,
-        VALIDATION_LABELS
+        train_features,
+        validation_features,
+        train_labels,
+        validation_labels,
     )
 
 
-# ------------------------------------------------------------
-# 5. TRAIN LOGISTIC REGRESSION
-# ------------------------------------------------------------
+def train_logistic_regression(train_features, train_labels):
+    """Train and save the Logistic Regression baseline."""
 
-def train_logistic_regression(TRAIN_FEATURES, TRAIN_LABELS):
-
-    MODEL=create_logistic_regression()
-
-    MODEL.fit(TRAIN_FEATURES, TRAIN_LABELS)
-
-    joblib.dump(MODEL, LOGISTIC_REGRESSION_PATH)
+    model = create_logistic_regression()
+    model.fit(train_features, train_labels)
+    joblib.dump(model, LOGISTIC_REGRESSION_PATH)
 
     print("Logistic Regression training completed.")
+    return model
 
-    return MODEL
-
-
-# ------------------------------------------------------------
-# 6. TRAIN MLP
-# ------------------------------------------------------------
 
 def train_mlp(
-    TRAIN_FEATURES,
-    VALIDATON_FEATURES,
-    TRAIN_LABELS,
-    VALIDATION_LABELS
+    train_features,
+    validation_features,
+    train_labels,
+    validation_labels,
 ):
-    DEVICE=torch.device(
+    """Train the MLP with validation-loss early stopping."""
+
+    device = torch.device(
         "cuda" if torch.cuda.is_available() else "cpu"
     )
 
-    MODEL=create_mlp().to(DEVICE)
+    model = create_mlp().to(device)
+    verify_mlp_architecture(model)
 
-    verify_mlp_architecture(MODEL)
+    if count_trainable_parameters(model) != MLP_PARAMETER_COUNT:
+        raise ValueError("Unexpected MLP parameter count.")
 
-    TRAIN_FEATURES=torch.tensor(
-        TRAIN_FEATURES.toarray(),
-        dtype=torch.float32
+    train_tensor = torch.from_numpy(
+        train_features.toarray().astype(np.float32)
+    )
+    validation_tensor = torch.from_numpy(
+        validation_features.toarray().astype(np.float32)
+    )
+    train_label_tensor = torch.from_numpy(
+        np.asarray(train_labels, dtype=np.int64)
+    )
+    validation_label_tensor = torch.from_numpy(
+        np.asarray(validation_labels, dtype=np.int64)
     )
 
-    VALIDATON_FEATURES=torch.tensor(
-        VALIDATON_FEATURES.toarray(),
-        dtype=torch.float32
+    train_dataset = TensorDataset(
+        train_tensor, train_label_tensor
     )
+    generator = torch.Generator()
+    generator.manual_seed(RANDOM_SEED)
 
-    TRAIN_LABELS=torch.tensor(
-        TRAIN_LABELS,
-        dtype=torch.long
-    )
-
-    VALIDATION_LABELS=torch.tensor(
-        VALIDATION_LABELS,
-        dtype=torch.long
-    )
-
-    TRAIN_DATASET=TensorDataset(
-        TRAIN_FEATURES,
-        TRAIN_LABELS
-    )
-
-    TRAIN_LOADER=DataLoader(
-        TRAIN_DATASET,
+    train_loader = DataLoader(
+        train_dataset,
         batch_size=BATCH_SIZE,
-        shuffle=True
+        shuffle=True,
+        generator=generator,
     )
 
-    LOSS_FUNCTION=nn.CrossEntropyLoss()
-
-    OPTMIZER=torch.optima.Adam(
-        MODEL.parameters(),
+    loss_function = nn.CrossEntropyLoss()
+    optimizer = torch.optim.Adam(
+        model.parameters(),
         lr=LEARNING_RATE,
-        weight_decay=WEIGHT_DECAY
+        weight_decay=WEIGHT_DECAY,
     )
 
-    BEST_VALIDATION_LOSS=float("inf")
+    best_validation_loss = float("inf")
+    best_model_state = None
+    patience_counter = 0
+    history = []
 
-    BEST_MODEL_STATE=None
+    for epoch in range(EPOCHS):
+        model.train()
+        total_training_loss = 0.0
 
-    PATIENCE_COUNTER=0
+        for features, labels in train_loader:
+            features = features.to(device)
+            labels = labels.to(device)
 
-    for EPOCH in range(EPOCHS):
+            optimizer.zero_grad()
+            logits = model(features)
+            loss = loss_function(logits, labels)
+            loss.backward()
+            optimizer.step()
 
-        MODEL.train()
+            total_training_loss += loss.item()
 
-        TOTAL_TRAINING_LOSS=0.0
-
-        for FEATURES, LABELS in TRAIN_LOADER:
-
-            FEATURES=FEATURES.to(DEVICE)
-
-            LABELS=LABELS.to(DEVICE)
-
-            OPTMIZER.zero_grad()
-
-            OUTPUTS=MODEL(FEATURES)
-
-            LOSS=LOSS_FUNCTION(OUTPUTS, LABELS)
-
-            LOSS.backward()
-
-            OPTMIZER.step()
-
-            TOTAL_TRAINING_LOSS +=LOSS.item()
-
-        AVERAGE_TRAINING_LOSS=(
-            TOTAL_TRAINING_LOSS / len(TRAIN_LOADER)
+        average_training_loss = (
+            total_training_loss / max(len(train_loader), 1)
         )
 
-        MODEL.eval()
-
+        model.eval()
         with torch.no_grad():
-            
-            VALIDATION_OUTPUTS=MODEL(
-                VALIDATON_FEATURES.to(DEVICE)
-            )
-
-            VALIDATION_LOSS=LOSS_FUNCTION(
-                VALIDATION_OUTPUTS,
-                VALIDATION_LABELS.to(DEVICE)
+            validation_logits = model(validation_tensor.to(device))
+            validation_loss = loss_function(
+                validation_logits,
+                validation_label_tensor.to(device),
             ).item()
 
+        history.append({
+            "epoch": epoch + 1,
+            "training_loss": average_training_loss,
+            "validation_loss": validation_loss,
+        })
+
         print(
-            f"""
-            Epoch [{EPOCH+1}/{EPOCHS}]\n
-            Training Loss: {AVERAGE_TRAINING_LOSS:.4f}\n
-            Validation Loss: {VALIDATION_LOSS:.4f}            
-            """
+            f"Epoch {epoch + 1:03d}/{EPOCHS} | "
+            f"train loss: {average_training_loss:.4f} | "
+            f"validation loss: {validation_loss:.4f}"
         )
 
-        if VALIDATION_LOSS < BEST_VALIDATION_LOSS:
-            
-            BEST_VALIDATION_LOSS=VALIDATION_LOSS
-
-            BEST_MODEL_STATE=copy.deepcopy(
-                MODEL.state_dict()
-            )
-
-            PATIENCE_COUNTER=0
-        
+        if validation_loss < best_validation_loss:
+            best_validation_loss = validation_loss
+            best_model_state = {
+                key: value.detach().cpu().clone()
+                for key, value in model.state_dict().items()
+            }
+            patience_counter = 0
         else:
+            patience_counter += 1
 
-            PATIENCE_COUNTER += 1
-
-        if EARLY_STOPING and (
-            PATIENCE_COUNTER >= EARLY_STOPING_PATIENCE
+        if EARLY_STOPPING and (
+            patience_counter >= EARLY_STOPPING_PATIENCE
         ):
-            
             print("Early stopping triggered.")
-
             break
 
-    if BEST_MODEL_STATE is None:
-        raise RuntimeError("MLP training failed to produce a checkpoint.")
+    if best_model_state is None:
+        raise RuntimeError("MLP training did not produce a valid checkpoint.")
 
-    MODEL.load_state_dict(BEST_MODEL_STATE)
+    model.load_state_dict(best_model_state)
 
-    torch.save(
-        {
-            "model_state_dist":MODEL.state_dict(),
-            "input_size": 320,
-            "hidden_size_1":128,
-            "hidden_size_2": 64,
-            "output_size": 4,
-            "domains": DOMAINS
-        },
-        MPL_MODEL_PATH
+    checkpoint = {
+        "model_state_dict": best_model_state,
+        "input_size": MLP_INPUT_SIZE,
+        "hidden_size_1": MLP_HIDDEN_SIZE_1,
+        "hidden_size_2": MLP_HIDDEN_SIZE_2,
+        "output_size": MLP_OUTPUT_SIZE,
+        "domains": DOMAINS,
+        "parameter_count": MLP_PARAMETER_COUNT,
+        "best_validation_loss": best_validation_loss,
+    }
+    torch.save(checkpoint, MLP_MODEL_PATH)
+
+    pd.DataFrame(history).to_csv(
+        TRAINING_HISTORY_PATH, index=False
     )
 
-    print("MLP training completed.")
+    print(f"MLP checkpoint saved: {MLP_MODEL_PATH}")
+    return model
 
-    return MODEL
 
-
-# ------------------------------------------------------------
-# 7. MAIN TRAINING PIPELINE
-# ------------------------------------------------------------
-
-def main():
+def train_models():
+    """Run the complete training workflow."""
 
     set_random_seeds()
     create_directories()
 
-    print("Preparing ALDRA dataset...")
-
+    print("Loading and preparing ALDRA dataset...")
     (
-        TRAIN_FEATURES,
-        VALIDATION_FEATURES,
-        TRAIN_LABELS,
-        VALIDATION_LABELS
-    )=prepare_data()
+        train_features,
+        validation_features,
+        train_labels,
+        validation_labels,
+    ) = prepare_data()
 
-    print("\nTraining Logistic Regression...")
+    print("\nTraining Logistic Regression baseline...")
+    train_logistic_regression(train_features, train_labels)
 
-    train_logistic_regression(
-        TRAIN_FEATURES,
-        TRAIN_LABELS
-    )
-
-    print("\nTraining MLP...")
-
+    print("\nTraining ALDRA MLP...")
     train_mlp(
-        TRAIN_FEATURES,
-        VALIDATION_FEATURES,
-        TRAIN_LABELS,
-        VALIDATION_LABELS
+        train_features,
+        validation_features,
+        train_labels,
+        validation_labels,
     )
 
-    print("\nALDRA training pipeline completed.")
+    print("\nALDRA training completed.")
+    return {
+        "train_samples": int(train_features.shape[0]),
+        "validation_samples": int(validation_features.shape[0]),
+        "feature_count": int(train_features.shape[1]),
+        "parameter_count": MLP_PARAMETER_COUNT,
+    }
 
 
-if __name__=="__main__":
+def main():
+    train_models()
+
+
+if __name__ == "__main__":
     main()
