@@ -1,2 +1,5 @@
-# ALDRA Requirements
-# Add dependencies here
+numpy
+pandas
+scikit-learn
+joblib
+torch
