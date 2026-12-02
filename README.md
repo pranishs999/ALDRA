@@ -38,7 +38,7 @@ Each line must contain one JSON object with these fields:
 
 Allowed domain values are Mathematics, Science, Computer Science, and General. Difficulty values are easy, medium, and hard.
 
-The raw batch files are preserved. Training combines and validates them, creates stratified 70/15/15 splits, and fits TF-IDF on the training split only. The MLP requires exactly 320 learned TF-IDF features; training stops with a clear error if the training vocabulary produces fewer.
+The raw CSV batch files are preserved. Convert them to JSONL for the current loader with `python convert_csv_to_json.py`. This creates a matching `.jsonl` file beside each CSV without changing the original. Training combines and validates the JSONL batches, creates stratified 70/15/15 splits, and fits TF-IDF on the training split only. The MLP requires exactly 320 learned TF-IDF features; training stops with a clear error if the training vocabulary produces fewer.
 
 ## Setup
 
