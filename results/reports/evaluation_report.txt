@@ -1,0 +1,29 @@
+ALDRA Evaluation Report
+========================
+
+Generated: [Timestamp]
+
+Model Comparison
+----------------
+| Model              | Accuracy | F1 (Macro) | Precision | Recall | ECE    | Latency (ms) |
+|--------------------|----------|------------|-----------|--------|--------|--------------|
+| Logistic Regression|    --    |    --      |    --     |  --    |  --    |     --       |
+| ALDRA MLP          |    --    |    --      |    --     |  --    |  --    |     --       |
+
+Per-Class Metrics (ALDRA MLP)
+-----------------------------
+| Domain             | Precision | Recall | F1     | Support |
+|--------------------|-----------|--------|--------|---------|
+| Mathematics        |    --     |  --    |  --    |    --   |
+| Science            |    --     |  --    |  --    |    --   |
+| Computer Science   |    --     |  --    |  --    |    --   |
+| General            |    --     |  --    |  --    |    --   |
+
+Confusion Matrix
+----------------
+[To be generated after evaluation]
+
+Notes
+-----
+- Run `python main.py` to execute the full pipeline
+- This report will be populated after training and evaluation

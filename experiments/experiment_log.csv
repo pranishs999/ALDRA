@@ -1,0 +1,1 @@
+experiment_id,timestamp,model_type,config_hash,accuracy,f1_macro,precision_macro,recall_macro,ece,latency_ms,model_size_kb,training_time_s,notes

@@ -1,0 +1,2 @@
+# Placeholder for Logistic Regression model
+# This file will be created after training

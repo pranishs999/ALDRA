@@ -1,0 +1,25 @@
+{
+  "model_name": "ALDRA",
+  "version": "1.0.0",
+  "architecture": "MLP",
+  "input_dim": 320,
+  "hidden_layers": [
+    128,
+    64
+  ],
+  "output_dim": 4,
+  "total_parameters": 49604,
+  "domains": [
+    "Mathematics",
+    "Science",
+    "Computer Science",
+    "General"
+  ],
+  "created_at": null,
+  "training_config": {
+    "batch_size": 32,
+    "learning_rate": 0.001,
+    "max_epochs": 200,
+    "early_stopping_patience": 15
+  }
+}
