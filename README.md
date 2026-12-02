@@ -1,86 +1,116 @@
-# ALDRA - Adaptive Language Domain Recognition Architecture
+# ALDRA
+**Adaptive Language Domain Recognition Architecture**
 
-A lightweight machine learning system for classifying user queries into four domains:
+ALDRA is a lightweight query-domain prediction system. It classifies a user query into one of four domains:
+
 1. Mathematics
 2. Science
 3. Computer Science
 4. General
 
-## Project Structure
+The current implementation performs domain prediction only. It does not route queries to specialist language models.
 
-```
-ALDRA/
-├── config.py
-├── dataset.py
-├── preprocessing.py
-├── features.py
-├── model.py
-├── train.py
-├── evaluate.py
-├── predict.py
-├── main.py
-├── requirements.txt
-├── README.md
-├── .gitignore
-│
-├── data/
-│   ├── raw/
-│   │   └── aldra_dataset.csv
-│   │
-│   ├── processed/
-│   │   ├── train.csv
-│   │   ├── validation.csv
-│   │   └── test.csv
-│   │
-│   └── external/
-│       └── independent_test.csv
-│
-├── artifacts/
-│   ├── vectorizer/
-│   │   └── tfidf_vectorizer.pkl
-│   │
-│   ├── models/
-│   │   ├── logistic_regression.pkl
-│   │   └── aldra_mlp.pth
-│   │
-│   └── metadata/
-│       └── model_metadata.json
-│
-├── results/
-│   ├── metrics/
-│   │   ├── logistic_regression.json
-│   │   └── mlp.json
-│   │
-│   ├── plots/
-│   │   ├── confusion_matrix.png
-│   │   ├── training_loss.png
-│   │   └── model_comparison.png
-│   │
-│   └── reports/
-│       └── evaluation_report.txt
-│
-└── experiments/
-    └── experiment_log.csv
-```
+## Architecture
 
-## Quick Start
+The primary classifier is a small multilayer perceptron (MLP):
 
-```bash
-# Install dependencies
-pip install -r requirements.txt
+- Input: 320 TF-IDF features
+- Hidden layer 1: 128 neurons, ReLU
+- Hidden layer 2: 64 neurons, ReLU
+- Output: 4 logits
+- Trainable parameters: 49,604
 
-# Run the pipeline
-python main.py
-```
+Softmax is applied during inference to convert logits into class probabilities. It is not part of the training model because PyTorch CrossEntropyLoss consumes logits directly.
 
-## Model Architecture
+A Logistic Regression classifier is trained as a baseline.
 
-- **Input**: 320 TF-IDF features
-- **Hidden Layer 1**: 128 neurons, ReLU
-- **Hidden Layer 2**: 64 neurons, ReLU
-- **Output**: 4 neurons, Softmax
-- **Total Parameters**: 49,604
+## Dataset format
 
-## License
+Place the original Qwen-generated JSONL batches in data/raw/, using names such as batch_01.jsonl, batch_02.jsonl, and batch_03.jsonl.
 
-MIT
+Each line must contain one JSON object with these fields:
+
+- sample_id
+- query
+- domain
+- source
+- difficulty
+
+Allowed domain values are Mathematics, Science, Computer Science, and General. Difficulty values are easy, medium, and hard.
+
+The raw batch files are preserved. Training combines and validates them, creates stratified 70/15/15 splits, and fits TF-IDF on the training split only. The MLP requires exactly 320 learned TF-IDF features; training stops with a clear error if the training vocabulary produces fewer.
+
+## Setup
+
+Use Python 3.10 or newer. Create and activate a virtual environment:
+
+    python3 -m venv .venv
+    source .venv/bin/activate
+
+Install a CPU-only PyTorch build using the official PyTorch installation selector for your operating system, then install the remaining requirements:
+
+    python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+    python -m pip install -r requirements.txt
+
+## Run
+
+Train both classifiers:
+
+    python main.py train
+
+Train and then evaluate on the held-out test set:
+
+    python main.py all
+
+Evaluate previously trained models:
+
+    python main.py evaluate
+
+Predict with the MLP:
+
+    python main.py predict "How do I calculate the derivative of x squared?"
+
+Use the Logistic Regression baseline:
+
+    python main.py predict "What is a linked list?" --model logistic_regression
+
+The prediction interface returns JSON containing the predicted domain, confidence score, and probabilities for all four classes. These probabilities are model scores and should not be assumed to be calibrated confidence estimates.
+
+## Project structure
+
+    ALDRA/
+    ├── config.py
+    ├── dataset.py
+    ├── preprocessing.py
+    ├── features.py
+    ├── model.py
+    ├── train.py
+    ├── evaluate.py
+    ├── predict.py
+    ├── main.py
+    ├── requirements.txt
+    ├── data/
+    │   ├── raw/
+    │   ├── processed/
+    │   └── external/
+    ├── artifacts/
+    │   ├── vectorizer/
+    │   ├── models/
+    │   └── metadata/
+    ├── results/
+    │   ├── metrics/
+    │   ├── plots/
+    │   └── reports/
+    └── experiments/
+
+## Outputs
+
+Training creates the processed dataset and stratified splits under data/processed/, the fitted TF-IDF vectorizer and trained models under artifacts/, and the MLP training history under results/.
+
+Evaluation writes aggregate metrics, per-class reports, and confusion matrices under results/.
+
+## Reproducibility and evaluation
+
+The random seed and model hyperparameters are centralized in config.py. The test split is not used for fitting TF-IDF, training, or early stopping. Evaluate it only after model selection is complete.
+
+The current dataset-generation plan uses synthetic queries. Report this provenance accurately and use an independently sourced test set for a stronger generalization assessment.
