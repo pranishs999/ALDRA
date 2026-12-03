@@ -1,0 +1,3 @@
+# Install alongside the core ALDRA requirements.
+-r requirements.txt
+Flask>=3.0,<4.0
