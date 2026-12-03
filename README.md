@@ -119,3 +119,49 @@ Evaluation writes aggregate metrics, per-class reports, and confusion matrices u
 The random seed and model hyperparameters are centralized in config.py. The test split is not used for fitting TF-IDF, training, or early stopping. Evaluate it only after model selection is complete.
 
 The current dataset-generation plan uses synthetic queries. Report this provenance accurately and use an independently sourced test set for a stronger generalization assessment.
+
+## Flask web interface
+
+ALDRA includes a local Flask interface for interactive domain prediction. It calls the
+same ALDRA preprocessing and trained artifacts used by the Python inference pipeline;
+it does not contain a second classifier.
+
+Install the core dependencies and PyTorch using the existing hardware-aware installer,
+then install the web dependency:
+
+    python install_dependencies.py --force-cpu
+    pip install -r requirements-web.txt
+
+After training has produced the TF-IDF vectorizer and at least one model artifact, start
+the interface from the repository root:
+
+    python run_web.py
+
+Open http://127.0.0.1:5000 in your browser. The server binds to localhost only.
+
+The interface displays the predicted domain, model confidence, probabilities for all
+four classes, and the selected model. It supports the MLP and Logistic Regression when
+their corresponding artifacts and the shared vectorizer are present. Missing artifacts
+are reported explicitly; the interface never substitutes demo or hardcoded predictions.
+
+### Web API
+
+- `GET /` — web interface.
+- `GET /health` — model/vectorizer availability.
+- `POST /predict` — JSON prediction endpoint.
+
+Example request:
+
+    {
+      "query": "How do I calculate the derivative of x squared?",
+      "model": "mlp"
+    }
+
+The response includes `predicted_domain`, `confidence`, and a `probabilities` object
+with one score for each domain. These are model probability scores and are not
+necessarily calibrated confidence estimates.
+
+For a web-only dependency installation, `requirements-web.txt` includes the base
+requirements and Flask. PyTorch remains installed through the existing installer so
+the correct CPU/GPU build can be selected.
+
