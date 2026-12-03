@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1020">
+  <title>ALDRA · Domain Intelligence</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+  <div class="ambient ambient-one"></div><div class="ambient ambient-two"></div>
+  <main class="shell">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="ALDRA home"><span class="brand-mark">A</span><span>ALDRA<span class="brand-dot">.</span><small>DOMAIN INTELLIGENCE</small></span></a>
+      <div class="top-meta"><span class="live-dot"></span><span>LOCAL INFERENCE</span><span class="version">RESEARCH BUILD</span></div>
+    </header>
+
+    <section class="hero">
+      <div class="eyebrow"><span></span> LIGHTWEIGHT DOMAIN RECOGNITION</div>
+      <h1>Understand the <em>domain</em><br>behind every query.</h1>
+      <p class="intro">A compact machine-learning model that classifies natural-language queries across four knowledge domains.</p>
+    </section>
+
+    <section class="workspace">
+      <div class="panel input-panel">
+        <div class="panel-head"><div><span class="step">01 / INPUT</span><h2>Query analysis</h2></div><span class="input-icon">⌘</span></div>
+        <label for="query">YOUR QUERY</label>
+        <textarea id="query" maxlength="5000" placeholder="Ask a question, describe a concept, or enter a problem..." spellcheck="false"></textarea>
+        <div class="input-foot"><span id="char-count">0 / 5,000</span><span>Shift + Enter for a new line</span></div>
+        <div class="controls">
+          <div class="model-select"><label for="model">MODEL</label><select id="model">
+            {% if 'mlp' in models %}<option value="mlp">ALDRA MLP</option>{% endif %}
+            {% if 'logistic_regression' in models %}<option value="logistic_regression">LOGISTIC REGRESSION</option>{% endif %}
+          </select></div>
+          <button id="analyze" {% if not models %}disabled{% endif %}><span>Analyze query</span><b>↗</b></button>
+        </div>
+        {% if not models %}<div class="notice" id="model-notice">Model artifacts not found. Train ALDRA first to enable real predictions.</div>{% else %}<div class="notice hidden" id="model-notice"></div>{% endif %}
+        <div class="examples"><span>TRY AN EXAMPLE</span>
+          <button class="example" data-query="How do I solve a quadratic equation?">Mathematics <b>↗</b></button>
+          <button class="example" data-query="Why does photosynthesis require sunlight?">Science <b>↗</b></button>
+          <button class="example" data-query="Explain the difference between a stack and a queue in Python.">Computer science <b>↗</b></button>
+          <button class="example" data-query="What are some effective ways to organize my daily routine?">General <b>↗</b></button>
+        </div>
+      </div>
+
+      <div class="panel result-panel" aria-live="polite">
+        <div class="panel-head"><div><span class="step">02 / OUTPUT</span><h2>Prediction</h2></div><span class="result-state" id="result-state">AWAITING INPUT</span></div>
+        <div class="empty-state" id="empty-state"><div class="orb"><span>✳</span></div><h3>Ready when you are.</h3><p>Your classification result will appear here, including the predicted domain and probability distribution.</p></div>
+        <div class="results hidden" id="results">
+          <div class="prediction-card"><span class="mini-label">PREDICTED DOMAIN</span><div class="domain-name" id="domain-name">—</div><div class="confidence-line"><span>MODEL CONFIDENCE</span><strong id="confidence">—</strong></div><div class="confidence-track"><span id="confidence-fill"></span></div></div>
+          <div class="probability-head"><h3>Class probabilities</h3><span>SOFTMAX OUTPUT</span></div>
+          <div id="probabilities" class="probabilities"></div>
+          <div class="query-echo"><span>ANALYZED QUERY</span><p id="query-echo"></p></div>
+          <div class="result-foot"><span>MODEL <b id="model-used">—</b></span><span>4 CLASSES</span></div>
+        </div>
+        <div class="error-box hidden" id="error-box"></div>
+      </div>
+    </section>
+
+    <section class="architecture">
+      <div class="section-title"><span class="step">03 / MODEL DETAILS</span><span>THE CLASSIFIER</span></div>
+      <div class="architecture-grid">
+        <div><span class="detail-label">FEATURE EXTRACTION</span><strong>TF-IDF</strong><small>320 features · uni/bi-grams</small></div>
+        <div><span class="detail-label">NETWORK</span><strong>320 → 128 → 64 → 4</strong><small>Two ReLU hidden layers</small></div>
+        <div><span class="detail-label">PARAMETERS</span><strong>49,604</strong><small>Trainable parameters</small></div>
+        <div><span class="detail-label">OUTPUT SPACE</span><strong>04 domains</strong><small>Math · Science · CS · General</small></div>
+      </div>
+    </section>
+    <footer><span>ALDRA <b>·</b> ADAPTIVE LANGUAGE DOMAIN RECOGNITION ARCHITECTURE</span><span>RUNNING LOCALLY · <a href="/health" target="_blank" rel="noreferrer">SYSTEM STATUS ↗</a></span></footer>
+  </main>
+  <script src="{{ url_for('static', filename='js/app.js') }}" defer></script>
+</body>
+</html>
